@@ -1,10 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import { pastEvents, sampleArtists, westentServices } from "@/lib/mockData";
 
 type AgentRoute = "inquiry" | "booking" | "logistics";
 
 interface AgentResponse {
+  threadId: string;
   route: AgentRoute;
   reasoning?: string;
   response: string;
@@ -15,6 +17,7 @@ export function AdminDashboard() {
   const [prompt, setPrompt] = useState(
     "Draft a vendor email requesting stage lighting setup for Friday."
   );
+  const [threadId, setThreadId] = useState("westent-admin-session");
   const [result, setResult] = useState<AgentResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -28,7 +31,7 @@ export function AdminDashboard() {
       const response = await fetch("/api/agent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt }),
+        body: JSON.stringify({ prompt, threadId }),
       });
 
       const data = await response.json();
@@ -57,15 +60,15 @@ export function AdminDashboard() {
           Westent Multi-Agent Admin Dashboard
         </h1>
         <p className="mt-2 text-sm text-zinc-600">
-          Inquiry Agent handles event questions, Booking Agent checks NeonDB pricing and
-          availability, and Logistics Agent drafts vendor emails.
+          Inquiry Agent handles event questions, Booking Agent checks pricing and
+          availability from mock booking packages, and Logistics Agent drafts vendor emails.
         </p>
       </section>
 
       <section className="grid gap-4 md:grid-cols-3">
         {[
           { name: "Inquiry Agent", detail: "Event and celebrity intelligence" },
-          { name: "Booking Agent", detail: "Pricing and availability via NeonDB" },
+          { name: "Booking Agent", detail: "Pricing and availability via presentation mock data" },
           { name: "Logistics Agent", detail: "Vendor communication automation" },
         ].map((item) => (
           <article
@@ -76,6 +79,35 @@ export function AdminDashboard() {
             <p className="mt-1 text-sm text-zinc-600">{item.detail}</p>
           </article>
         ))}
+      </section>
+
+      <section className="grid gap-4 md:grid-cols-3">
+        <article className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
+          <h3 className="text-sm font-semibold text-zinc-900">Services</h3>
+          <ul className="mt-2 space-y-1 text-sm text-zinc-700">
+            {westentServices.slice(0, 4).map((service) => (
+              <li key={service}>- {service}</li>
+            ))}
+          </ul>
+        </article>
+        <article className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
+          <h3 className="text-sm font-semibold text-zinc-900">Celebrity / Artist Roster</h3>
+          <ul className="mt-2 space-y-1 text-sm text-zinc-700">
+            {sampleArtists.slice(0, 4).map((artist) => (
+              <li key={artist.id}>
+                - {artist.name} ({artist.category})
+              </li>
+            ))}
+          </ul>
+        </article>
+        <article className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
+          <h3 className="text-sm font-semibold text-zinc-900">Past Event Types</h3>
+          <ul className="mt-2 space-y-1 text-sm text-zinc-700">
+            {Array.from(new Set(pastEvents.map((event) => event.eventType))).map((type) => (
+              <li key={type}>- {type}</li>
+            ))}
+          </ul>
+        </article>
       </section>
 
       <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
@@ -90,6 +122,21 @@ export function AdminDashboard() {
             className="min-h-28 w-full rounded-xl border border-zinc-300 p-3 text-sm outline-none ring-indigo-500 transition focus:ring-2"
             placeholder="Ask about an event, availability, or draft an email..."
           />
+          <div>
+            <label
+              htmlFor="threadId"
+              className="mb-2 block text-sm font-medium text-zinc-900"
+            >
+              Memory Thread ID
+            </label>
+            <input
+              id="threadId"
+              value={threadId}
+              onChange={(e) => setThreadId(e.target.value)}
+              className="w-full rounded-xl border border-zinc-300 p-3 text-sm outline-none ring-indigo-500 transition focus:ring-2"
+              placeholder="e.g. client-abc-planning"
+            />
+          </div>
           <button
             type="submit"
             disabled={loading}
@@ -115,6 +162,12 @@ export function AdminDashboard() {
 
         {result && (
           <div className="mt-4 space-y-3 text-sm">
+            <p>
+              <span className="font-semibold text-zinc-900">Thread:</span>{" "}
+              <span className="rounded bg-zinc-100 px-2 py-1 text-zinc-700">
+                {result.threadId}
+              </span>
+            </p>
             <p>
               <span className="font-semibold text-zinc-900">Route:</span>{" "}
               <span className="rounded bg-zinc-100 px-2 py-1 text-zinc-700">

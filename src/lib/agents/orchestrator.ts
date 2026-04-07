@@ -1,7 +1,12 @@
-import { StateGraph, END, START, Annotation } from "@langchain/langgraph";
-import { ChatOpenAI } from "@langchain/openai";
+import { StateGraph, END, START, Annotation, MemorySaver } from "@langchain/langgraph";
+import { ChatGoogleGenerativeAI } from "@langchain/google-genai";
 import { z } from "zod";
-import { lookupBookingOptions } from "@/lib/db/queries";
+import {
+  lookupBookingPackages,
+  pastEvents,
+  sampleArtists,
+  westentServices,
+} from "@/lib/mockData";
 
 const IntentSchema = z.object({
   route: z.enum(["inquiry", "booking", "logistics"]),
@@ -15,6 +20,7 @@ const BookingEntitySchema = z.object({
 });
 
 const GraphState = Annotation.Root({
+  threadId: Annotation<string>,
   userInput: Annotation<string>,
   route: Annotation<"inquiry" | "booking" | "logistics">,
   reasoning: Annotation<string>,
@@ -23,14 +29,14 @@ const GraphState = Annotation.Root({
 });
 
 function createModel() {
-  const apiKey = process.env.OPENAI_API_KEY;
+  const apiKey = process.env.GOOGLE_API_KEY;
   if (!apiKey) {
-    throw new Error("OPENAI_API_KEY is not set.");
+    throw new Error("GOOGLE_API_KEY is not set.");
   }
 
-  return new ChatOpenAI({
+  return new ChatGoogleGenerativeAI({
     apiKey,
-    model: "gpt-4o-mini",
+    model: "gemini-2.5-flash",
     temperature: 0.2,
   });
 }
@@ -43,7 +49,7 @@ const routeNode = async (state: typeof GraphState.State) => {
       role: "system",
       content:
         "You are a routing controller for Western Entertainment. " +
-        "Return inquiry for event/celebrity information requests, booking for availability/pricing requests, and logistics for vendor email drafting or operational coordination.",
+        "Return inquiry for service, event, and celebrity/artist information requests, booking for availability/pricing requests, and logistics for vendor email drafting or operational coordination.",
     },
     { role: "user", content: state.userInput },
   ]);
@@ -56,6 +62,15 @@ const routeNode = async (state: typeof GraphState.State) => {
 
 const inquiryNode = async (state: typeof GraphState.State) => {
   const model = createModel();
+  const memoryContext = state.answer
+    ? `Previous thread response:\n${state.answer}\n\n`
+    : "";
+  const inquiryContext = [
+    `Services:\n- ${westentServices.join("\n- ")}`,
+    `Artists:\n- ${sampleArtists.map((a) => `${a.name} (${a.category}, ${a.origin})`).join("\n- ")}`,
+    `Past Events:\n- ${pastEvents.map((e) => `${e.title} | ${e.eventType} | ${e.location} | audience ${e.audienceSize}`).join("\n- ")}`,
+  ].join("\n\n");
+
   const response = await model.invoke([
     {
       role: "system",
@@ -64,7 +79,10 @@ const inquiryNode = async (state: typeof GraphState.State) => {
         "Provide concise, professional answers for event planning and celebrity-related questions. " +
         "If facts are uncertain, explicitly mention assumptions.",
     },
-    { role: "user", content: state.userInput },
+    {
+      role: "user",
+      content: `${memoryContext}Knowledge base:\n${inquiryContext}\n\nCurrent request:\n${state.userInput}`,
+    },
   ]);
 
   return { answer: response.text };
@@ -83,14 +101,14 @@ const bookingNode = async (state: typeof GraphState.State) => {
     { role: "user", content: state.userInput },
   ]);
 
-  const rows = await lookupBookingOptions(entities);
+  const rows = lookupBookingPackages(entities);
 
   const bookingData =
     rows.length > 0
       ? rows
           .map(
             (row) =>
-              `${row.artistName} | ${row.eventType} | ${row.city} | ${row.currency} ${row.minPrice}-${row.maxPrice} | available: ${row.isAvailable ? "yes" : "no"}`
+              `${sampleArtists.find((artist) => artist.id === row.artistId)?.name ?? "Unknown Artist"} | ${row.packageName} | ${row.eventType} | ${row.city} | ${row.currency} ${row.minPrice}-${row.maxPrice} | available: ${row.isAvailable ? "yes" : "no"}`
           )
           .join("\n")
       : "No matching booking records found.";
@@ -105,7 +123,7 @@ const bookingNode = async (state: typeof GraphState.State) => {
     {
       role: "user",
       content:
-        `User request:\n${state.userInput}\n\nDatabase results:\n${bookingData}`,
+        `${state.answer ? `Previous thread response:\n${state.answer}\n\n` : ""}User request:\n${state.userInput}\n\nDatabase results:\n${bookingData}`,
     },
   ]);
 
@@ -117,6 +135,9 @@ const bookingNode = async (state: typeof GraphState.State) => {
 
 const logisticsNode = async (state: typeof GraphState.State) => {
   const model = createModel();
+  const memoryContext = state.answer
+    ? `Previous thread response:\n${state.answer}\n\n`
+    : "";
   const response = await model.invoke([
     {
       role: "system",
@@ -124,11 +145,13 @@ const logisticsNode = async (state: typeof GraphState.State) => {
         "You are the Logistics Agent for Western Entertainment. " +
         "Draft polished vendor emails with subject line and body. Keep tone professional and actionable.",
     },
-    { role: "user", content: state.userInput },
+    { role: "user", content: `${memoryContext}Current request:\n${state.userInput}` },
   ]);
 
   return { answer: response.text };
 };
+
+const checkpointer = new MemorySaver();
 
 const graph = new StateGraph(GraphState)
   .addNode("router", routeNode)
@@ -144,9 +167,10 @@ const graph = new StateGraph(GraphState)
   .addEdge("inquiry", END)
   .addEdge("booking", END)
   .addEdge("logistics", END)
-  .compile();
+  .compile({ checkpointer });
 
 export interface AgentRunResult {
+  threadId: string;
   route: "inquiry" | "booking" | "logistics";
   reasoning?: string;
   response: string;
@@ -154,17 +178,23 @@ export interface AgentRunResult {
 }
 
 export async function runWestentOrchestrator(
-  userInput: string
+  userInput: string,
+  threadId = "default-westent-thread"
 ): Promise<AgentRunResult> {
-  const result = await graph.invoke({
-    userInput,
-    route: "inquiry",
-    reasoning: "",
-    bookingData: "",
-    answer: "",
-  });
+  const result = await graph.invoke(
+    {
+      threadId,
+      userInput,
+    },
+    {
+      configurable: {
+        thread_id: threadId,
+      },
+    }
+  );
 
   return {
+    threadId,
     route: result.route,
     reasoning: result.reasoning,
     bookingData: result.bookingData || undefined,
