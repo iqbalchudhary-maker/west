@@ -1,36 +1,48 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Western Entertainment (Westent)
 
-## Getting Started
+Production-ready Next.js App Router project with:
 
-First, run the development server:
+- Tailwind CSS v4 + TypeScript
+- LangGraph multi-agent orchestration
+- NeonDB (PostgreSQL) + Drizzle ORM
+- Admin dashboard for AI workflow operations
+
+## Features
+
+- **Inquiry Agent**: Handles event and celebrity questions.
+- **Booking Agent**: Checks pricing and availability from NeonDB.
+- **Logistics Agent**: Drafts vendor-ready operational emails.
+- **API Endpoint**: `POST /api/agent` for unified orchestration requests.
+
+## Project Structure
+
+- `src/lib/agents`: LangGraph orchestration and agent nodes.
+- `src/lib/db`: Drizzle schema, NeonDB client, and booking queries.
+- `src/app/api/agent`: API route handlers for AI requests.
+- `src/components/dashboard`: Admin UI components.
+- `drizzle`: SQL migrations/bootstrap scripts.
+
+## Environment Variables
+
+Copy `.env.example` to `.env.local` and set:
+
+- `DATABASE_URL`
+- `OPENAI_API_KEY`
+
+## Local Setup
 
 ```bash
+npm install
+npm run db:push
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## API Example
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+curl -X POST http://localhost:3000/api/agent \
+  -H "Content-Type: application/json" \
+  -d "{\"prompt\":\"Check DJ pricing for a corporate event in Dallas\"}"
+```
